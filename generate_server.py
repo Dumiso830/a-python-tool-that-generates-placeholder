@@ -1,62 +1,73 @@
-import os
-import json
-import yaml
+"""Generate a small mock REST server from an OpenAPI file (YAML or JSON)."""
 import argparse
-import http.server
-from http.server import BaseHTTPRequestHandler, HTTPServer
-from urllib.parse import urlparse
 from pathlib import Path
-from typing import Dict
 
-class OpenAPIToServer:
-    def __init__(self, openapi_file: str, output_file: str):
-        self.openapi_file = openapi_file
-        self.output_file = output_file
-        self.server = None
-        self.routes = []
+import yaml
 
-    def generate(self):
-        with open(self.openapi_file, 'r') as f:
-            self.openapi = yaml.safe_load(f)
+METHODS = ("get", "post", "put", "patch", "delete")
 
-        # Parse OpenAPI YAML
-        for path in self.openapi['paths']:
-            for method in ['GET', 'POST', 'PUT', 'DELETE']:
-                route = {'method': method, 'path': path}
-                self.routes.append(route)
+TEMPLATE = '''"""Mock server generated from an OpenAPI file."""
+import json
+import re
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
-        # Generate the REST API server
-        class RequestHandler(BaseHTTPRequestHandler):
-            def do_GET(self):
-                for route in self.routes:
-                    if route['method'] == 'GET' and urlparse(self.path).path == route['path']:
-                        self.send_response(200)
-                        self.send_header('Content-Type', 'text/plain')
-                        self.end_headers()
-                        self.wfile.write(route['path'].encode())
-                        return
-            self.send_response(404)
-            self.end_headers()
-        
-        server_address = ('', 8000)
-        httpd = HTTPServer(server_address, RequestHandler)
-        self.server = httpd
-        print(f'Server generated successfully.
-')
+ROUTES = __ROUTES__
 
-    def run(self):
-        self.generate()
-        server_port = 8000
-        server_address = ('', server_port)
-        httpd = HTTPServer(server_address, RequestHandler)
-        httpd.serve_forever()
 
-if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description='OpenAPI to REST API Server Generator')
-    parser.add_argument('openapi_file', help='Path to OpenAPI YAML file')
-    parser.add_argument('-o', '--output', help='Output file name', default='server.py')
+class Handler(BaseHTTPRequestHandler):
+    def respond(self):
+        path = self.path.split("?")[0]
+        for method, template, status, body in ROUTES:
+            pattern = "[^/]+".join(re.escape(part) for part in re.split(r"{[^}]+}", template))
+            if method == self.command and re.fullmatch(pattern, path):
+                return self.send(status, body)
+        self.send(404, {"error": "not found"})
+
+    def send(self, status, body):
+        data = b"" if status == 204 else json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = respond
+
+
+def serve(port=8000):
+    return HTTPServer(("127.0.0.1", port), Handler)
+
+
+if __name__ == "__main__":
+    print("Listening on http://127.0.0.1:8000")
+    serve().serve_forever()
+'''
+
+
+def routes(spec):
+    """List (method, path, status, example body) for every operation."""
+    found = []
+    for path, item in spec["paths"].items():
+        for method in METHODS:
+            if method not in item:
+                continue
+            responses = item[method].get("responses", {})
+            code = next((c for c in responses if str(c).startswith("2")), 200)
+            content = (responses.get(code) or {}).get("content", {}).get("application/json", {})
+            found.append((method.upper(), path, int(code), content.get("example", {})))
+    return found
+
+
+def generate(openapi_file, output_file="server.py"):
+    spec = yaml.safe_load(Path(openapi_file).read_text(encoding="utf-8"))
+    found = routes(spec)
+    Path(output_file).write_text(TEMPLATE.replace("__ROUTES__", repr(found)), encoding="utf-8")
+    return found
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("openapi_file")
+    parser.add_argument("-o", "--output", default="server.py")
     args = parser.parse_args()
-    openapi_file = args.openapi_file
-    output_file = args.output
-    server = OpenAPIToServer(openapi_file, output_file)
-    server.run()
+    print(f"Wrote {args.output} with {len(generate(args.openapi_file, args.output))} route(s).")

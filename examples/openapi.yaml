@@ -1,0 +1,20 @@
+openapi: 3.0.0
+info: {title: Pets, version: "1.0"}
+paths:
+  /pets:
+    get:
+      responses:
+        "200":
+          content:
+            application/json:
+              example: [{id: 1, name: Rex}]
+    post:
+      responses:
+        "201":
+          content:
+            application/json:
+              example: {id: 2}
+  /pets/{id}:
+    delete:
+      responses:
+        "204": {description: Deleted}

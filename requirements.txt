@@ -1,2 +1,1 @@
-openapi-python-parser==3.0.1
-python==3.9.7
+PyYAML>=6

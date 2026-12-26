@@ -1,16 +1,17 @@
-# OpenAPI to REST API Server Generator
+# OpenAPI mock server generator
 
-A Python tool to generate a complete, working REST API server from an OpenAPI YAML.
+Reads an OpenAPI file (YAML or JSON) and writes a small standalone server that answers every path with the example
+response from the file. It is a mock for development, not a production server: it does not validate requests.
 
-## Features
-- Generate a complete REST API server from OpenAPI YAML
-- Real and useful
-- Open-source
+```sh
+pip install -r requirements.txt
+python generate_server.py examples/openapi.yaml -o server.py
+python server.py
+```
 
-## Installation
-- Clone this repo
-- Run `pip install -r requirements.txt` to install dependencies
-- Run `python generate_server.py <openapi_file>` to generate the server
+## Test
 
-## Examples
-- `python generate_server.py examples/openapi.yaml -o examples/server.py`
+```sh
+pip install -r requirements.txt pytest
+pytest -q
+```
